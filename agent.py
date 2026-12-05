@@ -4,7 +4,7 @@ Given an alert, the agent investigates local logs and deploy history with
 read-only tools, then writes a short root-cause summary with evidence.
 
 Usage:
-    export ANTHROPIC_API_KEY=...
+    export OPENAI_API_KEY=...
     python agent.py "ALERT: checkout-service 5xx rate > 5% since 14:03 UTC"
 """
 
@@ -19,7 +19,7 @@ from pathlib import Path
 
 DATA_DIR = Path(__file__).parent / "data"
 LOG_DIR = DATA_DIR / "logs"
-MODEL = os.environ.get("TRIAGE_MODEL", "claude-sonnet-5-5")
+MODEL = os.environ.get("TRIAGE_MODEL", "gpt-5")
 MAX_STEPS = 8            # hard cap on agent loop iterations
 MAX_TOOL_OUTPUT = 4000   # chars; keeps context bounded
 
@@ -95,12 +95,12 @@ TOOLS = [
     {
         "name": "list_services",
         "description": "List services that have logs available.",
-        "input_schema": {"type": "object", "properties": {}},
+        "parameters": {"type": "object", "properties": {}},
     },
     {
         "name": "search_logs",
         "description": "Search one service's logs. Filter by regex pattern and/or level (INFO, WARN, ERROR).",
-        "input_schema": {
+        "parameters": {
             "type": "object",
             "properties": {
                 "service": {"type": "string"},
@@ -114,7 +114,7 @@ TOOLS = [
     {
         "name": "list_recent_deploys",
         "description": "List recent deploys (id, service, version, time, author, message). Optionally filter by service.",
-        "input_schema": {
+        "parameters": {
             "type": "object",
             "properties": {"service": {"type": "string"}},
         },
@@ -122,13 +122,16 @@ TOOLS = [
     {
         "name": "get_deploy_diff",
         "description": "Get the code/config diff for a deploy id.",
-        "input_schema": {
+        "parameters": {
             "type": "object",
             "properties": {"deploy_id": {"type": "string"}},
             "required": ["deploy_id"],
         },
     },
 ]
+
+# OpenAI wraps each function definition in {"type": "function", "function": {...}}
+OPENAI_TOOLS = [{"type": "function", "function": t} for t in TOOLS]
 
 
 def run_tool(name: str, args: dict) -> tuple[str, bool]:
@@ -149,49 +152,61 @@ def run_tool(name: str, args: dict) -> tuple[str, bool]:
 
 def triage(alert: str, client=None, verbose: bool = True) -> dict:
     if client is None:
-        import anthropic
-        client = anthropic.Anthropic()
+        import openai
+        client = openai.OpenAI()
 
-    messages = [{"role": "user", "content": alert}]
+    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": alert}]
     trace, usage = [], {"input_tokens": 0, "output_tokens": 0}
     started = time.time()
 
     for step in range(1, MAX_STEPS + 1):
-        resp = client.messages.create(
+        resp = client.chat.completions.create(
             model=MODEL,
-            max_tokens=1024,
-            system=SYSTEM_PROMPT,
-            tools=TOOLS,
+            max_completion_tokens=4096,  # reasoning models spend part of this thinking
+            tools=OPENAI_TOOLS,
             messages=messages,
         )
-        usage["input_tokens"] += resp.usage.input_tokens
-        usage["output_tokens"] += resp.usage.output_tokens
-        messages.append({"role": "assistant", "content": resp.content})
+        usage["input_tokens"] += resp.usage.prompt_tokens
+        usage["output_tokens"] += resp.usage.completion_tokens
+        msg = resp.choices[0].message
+        tool_calls = msg.tool_calls or []
+        assistant_msg = {"role": "assistant", "content": msg.content}
+        if tool_calls:
+            assistant_msg["tool_calls"] = [
+                {"id": c.id, "type": "function",
+                 "function": {"name": c.function.name, "arguments": c.function.arguments}}
+                for c in tool_calls]
+        messages.append(assistant_msg)
 
-        if resp.stop_reason != "tool_use":
-            report = "".join(b.text for b in resp.content if b.type == "text")
-            return {"report": report, "steps": step, "trace": trace, "usage": usage,
+        if not tool_calls:
+            return {"report": msg.content or "", "steps": step, "trace": trace, "usage": usage,
                     "seconds": round(time.time() - started, 2)}
 
-        results = []
-        for block in resp.content:
-            if block.type != "tool_use":
-                continue
-            output, is_error = run_tool(block.name, block.input)
-            trace.append({"step": step, "tool": block.name, "input": block.input,
+        # OpenAI wants one {"role": "tool"} message per call, not a combined list
+        for call in tool_calls:
+            name = call.function.name
+            try:
+                args = json.loads(call.function.arguments or "{}")
+            except json.JSONDecodeError as e:
+                args, output = {}, f"error: arguments are not valid JSON: {e}"
+            else:
+                output, _ = run_tool(name, args)
+            trace.append({"step": step, "tool": name, "input": args,
                           "output_preview": output[:200]})
             if verbose:
-                print(f"  [step {step}] {block.name}({json.dumps(block.input)})", file=sys.stderr)
-            results.append({"type": "tool_result", "tool_use_id": block.id,
-                            "content": output, "is_error": is_error})
-        messages.append({"role": "user", "content": results})
+                print(f"  [step {step}] {name}({json.dumps(args)})", file=sys.stderr)
+            messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
 
     return {"report": "ROOT CAUSE: inconclusive (step budget exhausted)", "steps": MAX_STEPS,
             "trace": trace, "usage": usage, "seconds": round(time.time() - started, 2)}
 
 
 if __name__ == "__main__":
-    alert = " ".join(sys.argv[1:]) or "ALERT: checkout-service 5xx rate > 5% since 14:03 UTC"
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).parent / ".env")  # real env vars take precedence
+
+    alert =" ".join(sys.argv[1:]) or "ALERT: checkout-service 5xx rate > 5% since 14:03 UTC"
     print(f"Investigating: {alert}\n", file=sys.stderr)
     result = triage(alert)
     print(result["report"])

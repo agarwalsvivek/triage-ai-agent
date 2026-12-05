@@ -7,8 +7,9 @@ root-cause summary with evidence. Read-only by design.
 ## Run
 
 ```bash
-pip install anthropic pytest
-export ANTHROPIC_API_KEY=...
+python3 -m venv .venv && source .venv/bin/activate
+pip install openai python-dotenv pytest
+echo 'OPENAI_API_KEY=sk-...' > .env   # or export it in your shell
 python agent.py "ALERT: checkout-service 5xx rate > 5% since 14:03 UTC"
 python -m pytest -q        # offline tests, no API key needed
 ```
