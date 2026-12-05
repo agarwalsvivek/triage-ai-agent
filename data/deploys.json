@@ -1,0 +1,29 @@
+[
+  {
+    "id": "dep-301",
+    "service": "inventory",
+    "version": "v1.8.3",
+    "time": "2026-12-04T11:20:00Z",
+    "author": "sam",
+    "message": "Bump logging library",
+    "diff": "- structlog==24.1.0\n+ structlog==24.2.0"
+  },
+  {
+    "id": "dep-302",
+    "service": "payments",
+    "version": "v2.14.0",
+    "time": "2026-12-04T14:02:00Z",
+    "author": "riley",
+    "message": "Tune config for staging cost savings",
+    "diff": "config/production.yaml\n  database:\n-   pool_size: 20\n+   pool_size: 2\n    timeout_ms: 3000"
+  },
+  {
+    "id": "dep-303",
+    "service": "checkout",
+    "version": "v5.2.1",
+    "time": "2026-12-03T16:45:00Z",
+    "author": "alex",
+    "message": "Copy change on confirmation page",
+    "diff": "- 'Thanks for your order!'\n+ 'Thank you for your order!'"
+  }
+]

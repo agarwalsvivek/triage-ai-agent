@@ -1,0 +1,9 @@
+2026-12-04T13:55:01Z INFO  payments charge ok request_id=a101 db_ms=12
+2026-12-04T13:58:12Z INFO  payments charge ok request_id=a102 db_ms=11
+2026-12-04T14:01:40Z INFO  payments charge ok request_id=a103 db_ms=14
+2026-12-04T14:02:10Z INFO  payments service restarted version=v2.14.0 db_pool_size=2
+2026-12-04T14:03:05Z WARN  payments waiting for db connection request_id=a104 waited_ms=2900
+2026-12-04T14:03:09Z ERROR payments db connection pool exhausted (2/2 in use) request_id=a105
+2026-12-04T14:03:15Z ERROR payments db connection pool exhausted (2/2 in use) request_id=a106
+2026-12-04T14:04:22Z ERROR payments db connection pool exhausted (2/2 in use) request_id=a107
+2026-12-04T14:05:47Z ERROR payments db connection pool exhausted (2/2 in use) request_id=a108
