@@ -1,0 +1,13 @@
+[project]
+name = "triage-ai-agent"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "openai>=3.71.0",
+    "python-dotenv>=1.2.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
