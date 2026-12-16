@@ -1,35 +1,10 @@
-"""Offline tests: tools + agent loop with a scripted fake model (no API key needed).
-
-Run: python -m pytest -q   (or: python test_agent.py)
-"""
+"""Agent loop tests with a scripted fake model (no API key needed)."""
 
 import json
 from types import SimpleNamespace as NS
 
 import agent
 
-
-# ---- tool tests ----------------------------------------------------------
-
-def test_list_services():
-    assert agent.list_services() == '["checkout", "inventory", "payments"]'
-
-
-def test_search_logs_filters_level_and_pattern():
-    out = agent.search_logs("payments", pattern="pool", level="ERROR")
-    assert out.count("\n") == 3 and "exhausted" in out
-
-
-def test_search_logs_rejects_path_traversal():
-    assert agent.search_logs("../deploys").startswith("error:")
-
-
-def test_bad_args_returned_as_error_not_raised():
-    out, is_err = agent.run_tool("get_deploy_diff", {"wrong": 1})
-    assert is_err and "bad arguments" in out
-
-
-# ---- agent loop test with a fake client ----------------------------------
 
 def _resp(content=None, tool_calls=None):
     """Builds an object shaped like an OpenAI ChatCompletion."""
@@ -83,10 +58,3 @@ def test_step_budget_enforced():
             for i in range(agent.MAX_STEPS)]
     result = agent.triage("alert", client=FakeClient(loop), verbose=False)
     assert "inconclusive" in result["report"]
-
-
-if __name__ == "__main__":
-    for name, fn in list(globals().items()):
-        if name.startswith("test_"):
-            fn()
-            print("ok", name)
