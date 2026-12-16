@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 DATA_DIR = Path(__file__).parent / "data"
@@ -45,10 +46,38 @@ If the evidence is insufficient, say ROOT CAUSE: inconclusive."""
 # Tools: small, typed, read-only, bounded output
 # --------------------------------------------------------------------------
 
+# name -> (function, JSON schema). Filled in by @tool, so each tool's schema
+# sits next to its code and its name is written once: the function name.
+TOOLS: dict[str, tuple[Callable[..., str], dict]] = {}
+
+
+def tool(description: str, properties: dict | None = None, required: list[str] | None = None):
+    """Registers the decorated function as a tool the model can call."""
+    def register(fn: Callable[..., str]) -> Callable[..., str]:
+        parameters = {"type": "object", "properties": properties or {}}
+        if required:
+            parameters["required"] = required
+        TOOLS[fn.__name__] = (fn, {"name": fn.__name__, "description": description,
+                                   "parameters": parameters})
+        return fn
+    return register
+
+
+@tool("List services that have logs available.")
 def list_services() -> str:
     return json.dumps(sorted(p.stem for p in LOG_DIR.glob("*.log")))
 
 
+@tool(
+    "Search one service's logs. Filter by regex pattern and/or level (INFO, WARN, ERROR).",
+    properties={
+        "service": {"type": "string"},
+        "pattern": {"type": "string", "description": "Case-insensitive regex"},
+        "level": {"type": "string", "enum": ["INFO", "WARN", "ERROR"]},
+        "limit": {"type": "integer", "description": "Max lines, 1-50"},
+    },
+    required=["service"],
+)
 def search_logs(service: str, pattern: str = "", level: str = "", limit: int = 20) -> str:
     path = LOG_DIR / f"{service}.log"
     if not path.is_file() or "/" in service or ".." in service:
@@ -68,6 +97,10 @@ def search_logs(service: str, pattern: str = "", level: str = "", limit: int = 2
     return "\n".join(lines) or "(no matching lines)"
 
 
+@tool(
+    "List recent deploys (id, service, version, time, author, message). Optionally filter by service.",
+    properties={"service": {"type": "string"}},
+)
 def list_recent_deploys(service: str = "") -> str:
     deploys = json.loads((DATA_DIR / "deploys.json").read_text())
     if service:
@@ -77,6 +110,11 @@ def list_recent_deploys(service: str = "") -> str:
     return json.dumps(summary, indent=2)
 
 
+@tool(
+    "Get the code/config diff for a deploy id.",
+    properties={"deploy_id": {"type": "string"}},
+    required=["deploy_id"],
+)
 def get_deploy_diff(deploy_id: str) -> str:
     for d in json.loads((DATA_DIR / "deploys.json").read_text()):
         if d["id"] == deploy_id:
@@ -84,61 +122,16 @@ def get_deploy_diff(deploy_id: str) -> str:
     return f"error: unknown deploy '{deploy_id}'"
 
 
-TOOL_FUNCS = {
-    "list_services": list_services,
-    "search_logs": search_logs,
-    "list_recent_deploys": list_recent_deploys,
-    "get_deploy_diff": get_deploy_diff,
-}
-
-TOOLS = [
-    {
-        "name": "list_services",
-        "description": "List services that have logs available.",
-        "parameters": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "search_logs",
-        "description": "Search one service's logs. Filter by regex pattern and/or level (INFO, WARN, ERROR).",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "service": {"type": "string"},
-                "pattern": {"type": "string", "description": "Case-insensitive regex"},
-                "level": {"type": "string", "enum": ["INFO", "WARN", "ERROR"]},
-                "limit": {"type": "integer", "description": "Max lines, 1-50"},
-            },
-            "required": ["service"],
-        },
-    },
-    {
-        "name": "list_recent_deploys",
-        "description": "List recent deploys (id, service, version, time, author, message). Optionally filter by service.",
-        "parameters": {
-            "type": "object",
-            "properties": {"service": {"type": "string"}},
-        },
-    },
-    {
-        "name": "get_deploy_diff",
-        "description": "Get the code/config diff for a deploy id.",
-        "parameters": {
-            "type": "object",
-            "properties": {"deploy_id": {"type": "string"}},
-            "required": ["deploy_id"],
-        },
-    },
-]
-
 # OpenAI wraps each function definition in {"type": "function", "function": {...}}
-OPENAI_TOOLS = [{"type": "function", "function": t} for t in TOOLS]
+OPENAI_TOOLS = [{"type": "function", "function": schema} for _, schema in TOOLS.values()]
 
 
 def run_tool(name: str, args: dict) -> tuple[str, bool]:
     """Returns (output, is_error). Never raises: errors go back to the model."""
-    fn = TOOL_FUNCS.get(name)
-    if fn is None:
+    entry = TOOLS.get(name)
+    if entry is None:
         return f"error: unknown tool '{name}'", True
+    fn, _ = entry
     try:
         out = fn(**args)
     except TypeError as e:
