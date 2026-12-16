@@ -6,12 +6,13 @@ root-cause summary with evidence. Read-only by design.
 
 ## Run
 
+Requires [uv](https://docs.astral.sh/uv/).
+
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install openai python-dotenv pytest
+uv sync                               # creates .venv and installs deps from uv.lock
 echo 'OPENAI_API_KEY=sk-...' > .env   # or export it in your shell
-python agent.py "ALERT: checkout-service 5xx rate > 5% since 14:03 UTC"
-python -m pytest -q        # offline tests, no API key needed
+uv run agent.py "ALERT: checkout-service 5xx rate > 5% since 14:03 UTC"
+uv run pytest -q                      # offline tests, no API key needed
 ```
 
 ## The planted incident
