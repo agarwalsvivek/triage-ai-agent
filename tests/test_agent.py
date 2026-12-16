@@ -3,7 +3,8 @@
 import json
 from types import SimpleNamespace as NS
 
-import agent
+from triage_agent.agent import triage
+from triage_agent.config import MAX_STEPS
 
 
 def _resp(content=None, tool_calls=None):
@@ -35,7 +36,7 @@ def test_loop_runs_tools_and_returns_report():
         _resp(content="ROOT CAUSE: dep-302 cut pool_size 20->2"),
     ]
     client = FakeClient(script)
-    result = agent.triage("alert", client=client, verbose=False)
+    result = triage("alert", client=client, verbose=False)
 
     assert "dep-302" in result["report"]
     assert result["steps"] == 3
@@ -49,12 +50,12 @@ def test_loop_runs_tools_and_returns_report():
 def test_invalid_json_arguments_returned_as_error():
     bad = NS(id="t1", type="function", function=NS(name="list_services", arguments="{oops"))
     client = FakeClient([_resp(tool_calls=[bad]), _resp(content="ROOT CAUSE: inconclusive")])
-    agent.triage("alert", client=client, verbose=False)
+    triage("alert", client=client, verbose=False)
     assert client.calls[1]["messages"][-1]["content"].startswith("error:")
 
 
 def test_step_budget_enforced():
     loop = [_resp(tool_calls=[_call(f"t{i}", "list_services", {})])
-            for i in range(agent.MAX_STEPS)]
-    result = agent.triage("alert", client=FakeClient(loop), verbose=False)
+            for i in range(MAX_STEPS)]
+    result = triage("alert", client=FakeClient(loop), verbose=False)
     assert "inconclusive" in result["report"]

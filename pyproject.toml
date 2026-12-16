@@ -7,6 +7,17 @@ dependencies = [
     "python-dotenv>=1.2.4",
 ]
 
+# `uv run triage "ALERT: ..."` calls triage_agent.cli.main()
+[project.scripts]
+triage = "triage_agent.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "triage_agent"   # default would be triage_ai_agent, from the project name
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
@@ -14,4 +25,3 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]   # lets tests `import agent` from the project root

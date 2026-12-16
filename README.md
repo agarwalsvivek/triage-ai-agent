@@ -11,7 +11,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync                               # creates .venv and installs deps from uv.lock
 echo 'OPENAI_API_KEY=sk-...' > .env   # or export it in your shell
-uv run agent.py "ALERT: checkout-service 5xx rate > 5% since 14:03 UTC"
+uv run triage "ALERT: checkout-service 5xx rate > 5% since 14:03 UTC"
 uv run pytest -q                      # offline tests, no API key needed
 ```
 
