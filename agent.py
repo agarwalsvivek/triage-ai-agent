@@ -19,7 +19,7 @@ from pathlib import Path
 
 DATA_DIR = Path(__file__).parent / "data"
 LOG_DIR = DATA_DIR / "logs"
-MODEL = os.environ.get("TRIAGE_MODEL", "gpt-5")
+DEFAULT_MODEL = "gpt-5.4-mini"  # override with TRIAGE_MODEL (read at call time, after .env loads)
 MAX_STEPS = 8            # hard cap on agent loop iterations
 MAX_TOOL_OUTPUT = 4000   # chars; keeps context bounded
 
@@ -154,15 +154,16 @@ def triage(alert: str, client=None, verbose: bool = True) -> dict:
     if client is None:
         import openai
         client = openai.OpenAI()
+    model = os.environ.get("TRIAGE_MODEL", DEFAULT_MODEL)
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+    messages =[{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": alert}]
     trace, usage = [], {"input_tokens": 0, "output_tokens": 0}
     started = time.time()
 
     for step in range(1, MAX_STEPS + 1):
         resp = client.chat.completions.create(
-            model=MODEL,
+            model=model,
             max_completion_tokens=4096,  # reasoning models spend part of this thinking
             tools=OPENAI_TOOLS,
             messages=messages,
